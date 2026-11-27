@@ -1,6 +1,6 @@
 # Local stack for the fraud pipeline. `docker compose up -d` starts it all.
 # Kafka (KRaft, no ZooKeeper), a one-shot topic creator, Kafka UI, Postgres,
-# and the transactions API. Later milestones add the worker and Keycloak.
+# the transactions API and the fraud worker. Milestone 5 adds Keycloak.
 
 # Fixed project name, so volumes stay `fraud-pipeline_*` even if the folder is renamed.
 name: fraud-pipeline
@@ -108,10 +108,29 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:5080:8080"
     environment:
       Kafka__BootstrapServers: kafka:29092
+
+  # The fraud worker (src/Fraud.Worker): the fraud-detector and alert-store
+  # consumer groups. No ports; it only talks to Kafka and Postgres.
+  worker:
+    build:
+      context: .
+      dockerfile: src/Fraud.Worker/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      Kafka__BootstrapServers: kafka:29092
+      ConnectionStrings__Fraud: Host=postgres;Port=5432;Database=fraud;Username=fraud;Password=${POSTGRES_PASSWORD:-fraud}
 
 volumes:
   kafka-data:
