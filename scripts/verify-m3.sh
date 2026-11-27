@@ -52,10 +52,6 @@ else
   fail "exactly the 4 expected alerts are in Postgres" "got: $(tr '\n' ' ' <<<"$found")"
 fi
 
-# 4. Nothing ordinary was flagged (normal-*, and 15,000 JPY ≈ 143 CAD).
-extra=$(psql_q "select count(*) from alerts where transaction_id like '$run1-normal-%' or transaction_id = '$run1-yen-1'")
-if [[ "$extra" == "0" ]]; then pass "no alert for normal or yen transactions"; else fail "no alert for normal or yen transactions" "got ${extra:-?}"; fi
-
 # 5. The API rejects a currency it can't convert to CAD.
 status=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:5080/transactions -H 'content-type: application/json' \
   -d "{\"id\":\"$run1-aud\",\"accountId\":\"acc-aud\",\"amount\":5,\"currency\":\"AUD\",\"country\":\"CA\",\"timestamp\":\"2026-11-27T12:00:00Z\"}" || true)
@@ -81,6 +77,11 @@ if [[ "$found2" == "$(expected_for "$run2")" && "$state2" == "running" && "${war
 else
   fail "worker skips a poison message and keeps flagging" "alerts: $(tr '\n' ' ' <<<"$found2")state '$state2', warnings $warned"
 fi
+
+# 4. Nothing ordinary was flagged in the first run (normal-*, and 15,000 JPY ≈ 143 CAD).
+#    Checked last, after the second run, so a wrongly flagged transaction has had time to arrive.
+extra=$(psql_q "select count(*) from alerts where transaction_id like '$run1-normal-%' or transaction_id = '$run1-yen-1'")
+if [[ "$extra" == "0" ]]; then pass "no alert for normal or yen transactions"; else fail "no alert for normal or yen transactions" "got ${extra:-?}"; fi
 
 # 7. The worker and API come back by themselves if they crash (e.g. Postgres briefly down at startup).
 for svc in worker api; do

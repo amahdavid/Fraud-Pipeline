@@ -21,6 +21,7 @@ public sealed class FakeHistoryStore : IAccountHistoryStore
         var lastCountry = others
             .Where(t => t.Timestamp <= transaction.Timestamp)
             .OrderByDescending(t => t.Timestamp)
+            .ThenByDescending(t => t.Id, StringComparer.Ordinal)
             .Select(t => t.Country)
             .FirstOrDefault();
         return Task.FromResult(new AccountHistory(inWindow, lastCountry));

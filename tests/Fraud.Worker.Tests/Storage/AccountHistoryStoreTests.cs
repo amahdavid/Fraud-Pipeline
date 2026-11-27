@@ -49,6 +49,27 @@ public class AccountHistoryStoreTests(PostgresFixture postgres) : IClassFixture<
     }
 
     [Fact]
+    public async Task GetHistory_last_country_breaks_timestamp_ties_by_transaction_id()
+    {
+        // Same timestamp, different countries: the answer must not depend on insertion order,
+        // so a replay sees the same "last country" as the first run. Highest id wins.
+        var at = T - TimeSpan.FromMinutes(1);
+        // Insert in both orders (two accounts) so the test can't pass by luck of storage order.
+        await _store.RecordAsync(Tx(at, "FR", id: $"{_account}-a"), Ct);
+        await _store.RecordAsync(Tx(at, "GB", id: $"{_account}-b"), Ct);
+        var other = new AccountHistoryStore(postgres.Db);
+        var account2 = $"{_account}-2";
+        await other.RecordAsync(new Transaction($"{account2}-b", account2, 25m, "CAD", "GB", at), Ct);
+        await other.RecordAsync(new Transaction($"{account2}-a", account2, 25m, "CAD", "FR", at), Ct);
+        var history2 = await other.GetHistoryAsync(new Transaction($"{account2}-x", account2, 25m, "CAD", "CA", T), Window, Ct);
+        Assert.Equal("GB", history2.LastCountry);
+
+        var history = await _store.GetHistoryAsync(Tx(T), Window, Ct);
+
+        Assert.Equal("GB", history.LastCountry);
+    }
+
+    [Fact]
     public async Task GetHistory_excludes_the_transaction_itself()
     {
         var tx = Tx(T, "GB");

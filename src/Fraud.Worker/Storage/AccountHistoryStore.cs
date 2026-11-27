@@ -26,7 +26,7 @@ public sealed class AccountHistoryStore(NpgsqlDataSource db) : IAccountHistorySt
               AND occurred_at BETWEEN $3 - $4 AND $3),
           (SELECT country FROM transaction_history
             WHERE account_id = $1 AND transaction_id <> $2 AND occurred_at <= $3
-            ORDER BY occurred_at DESC LIMIT 1)
+            ORDER BY occurred_at DESC, transaction_id DESC LIMIT 1)  -- id breaks timestamp ties, so replays agree
         """;
 
     private const string RecordSql = """

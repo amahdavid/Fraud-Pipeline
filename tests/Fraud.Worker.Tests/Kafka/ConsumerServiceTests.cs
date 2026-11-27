@@ -3,6 +3,7 @@
 using Confluent.Kafka;
 using Fraud.Contracts;
 using Fraud.Worker.Kafka;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -26,6 +27,42 @@ public class ConsumerServiceTests
             Started.TrySetResult(message.TopicPartitionOffset);
             await Task.Delay(Timeout.Infinite, ct);
         }
+    }
+
+    /// <summary>Subscribes to a topic that doesn't exist, so every Consume() fails.</summary>
+    private sealed class MissingTopicConsumer(ILogger logger)
+        : ConsumerService(Options.Create(new KafkaOptions { BootstrapServers = Broker }), logger)
+    {
+        protected override string Topic => $"does-not-exist-{Guid.NewGuid():N}";
+        protected override string GroupId => $"test-missing-{Guid.NewGuid():N}";
+        protected override Task HandleAsync(ConsumeResult<string, string> message, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class CountingLogger : ILogger
+    {
+        private int _warnings;
+        public int Warnings => _warnings;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning) Interlocked.Increment(ref _warnings);
+        }
+    }
+
+    [Fact]
+    public async Task Persistent_consume_errors_are_retried_with_a_pause()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logger = new CountingLogger();
+        var service = new MissingTopicConsumer(logger);
+
+        await service.StartAsync(ct);
+        await Task.Delay(TimeSpan.FromSeconds(4), ct);
+        await service.StopAsync(ct);
+
+        // With a 1 s pause there can be at most ~4 warnings in 4 s; a hot loop logs far more.
+        Assert.True(logger.Warnings is >= 1 and <= 5, $"{logger.Warnings} warnings in 4 s");
     }
 
     [Fact]
