@@ -35,7 +35,8 @@ simulate_and_wait() { # run id
 }
 
 # 1. The worker container is running.
-state=$(docker compose ps worker --format '{{.State}}' 2>/dev/null || true)
+# (milestone 4 runs two replicas; every one of them must be running)
+state=$(docker compose ps worker --format '{{.State}}' 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//' || true)
 if [[ "$state" == "running" ]]; then pass "worker container is running"; else fail "worker container is running" "got '${state:-missing}'"; fi
 
 # 2-3. The simulator's four suspicious transactions are flagged, by the right rules.
@@ -69,13 +70,14 @@ else
 fi
 run2="m3-poison-$(date +%s)"
 found2=$(simulate_and_wait "$run2")
-state2=$(docker compose ps worker --format '{{.State}}' 2>/dev/null || true)
-warned=$(docker compose logs --since "$since" worker 2>/dev/null | grep -c "Skipping unreadable transaction" || true)
+state2=$(docker compose ps worker --format '{{.State}}' 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//' || true)
+# From milestone 4 the bad message is dead-lettered rather than skipped.
+warned=$(docker compose logs --since "$since" worker 2>/dev/null | grep -cE "Dead-lettered message .*: Unreadable" || true)
 [[ "$produced" == "yes" ]] || warned=0
 if [[ "$found2" == "$(expected_for "$run2")" && "$state2" == "running" && "${warned:-0}" -gt 0 ]]; then
-  pass "worker skips a poison message and keeps flagging"
+  pass "worker dead-letters a poison message and keeps flagging"
 else
-  fail "worker skips a poison message and keeps flagging" "alerts: $(tr '\n' ' ' <<<"$found2")state '$state2', warnings $warned"
+  fail "worker dead-letters a poison message and keeps flagging" "alerts: $(tr '\n' ' ' <<<"$found2")state '$state2', warnings $warned"
 fi
 
 # 4. Nothing ordinary was flagged in the first run (normal-*, and 15,000 JPY ≈ 143 CAD).
@@ -84,8 +86,10 @@ extra=$(psql_q "select count(*) from alerts where transaction_id like '$run1-nor
 if [[ "$extra" == "0" ]]; then pass "no alert for normal or yen transactions"; else fail "no alert for normal or yen transactions" "got ${extra:-?}"; fi
 
 # 7. The worker and API come back by themselves if they crash (e.g. Postgres briefly down at startup).
+# (every container of the service: the worker has two replicas from milestone 4)
 for svc in worker api; do
-  policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(docker compose ps -q "$svc" 2>/dev/null)" 2>/dev/null || true)
+  ids=$(docker compose ps -q "$svc" 2>/dev/null || true)
+  policy=$( [[ -n "$ids" ]] && docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' $ids 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//' || true)
   if [[ "$policy" == "on-failure" ]]; then pass "$svc restarts on failure"; else fail "$svc restarts on failure" "policy '${policy:-none}'"; fi
 done
 

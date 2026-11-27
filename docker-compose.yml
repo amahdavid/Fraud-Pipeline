@@ -32,6 +32,8 @@ services:
       # Topics are created only by kafka-init, so a typo'd topic name in
       # code fails loudly instead of silently creating a new topic.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # Form consumer groups straight away instead of waiting 3 s for more members to join.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       # Keep the JVM small; the whole stack has to fit in ~8 GB.
       KAFKA_HEAP_OPTS: -Xmx512m -Xms512m
@@ -120,12 +122,15 @@ services:
 
   # The fraud worker (src/Fraud.Worker): the fraud-detector and alert-store
   # consumer groups. No ports; it only talks to Kafka and Postgres.
+  # Two replicas, so each group's partitions are split between two members.
   worker:
     build:
       context: .
       dockerfile: src/Fraud.Worker/Dockerfile
     # e.g. Postgres briefly unavailable when the worker creates its tables: exit, restart, retry.
     restart: on-failure
+    deploy:
+      replicas: 2
     depends_on:
       kafka:
         condition: service_healthy
@@ -135,7 +140,7 @@ services:
         condition: service_healthy
     environment:
       Kafka__BootstrapServers: kafka:29092
-      ConnectionStrings__Fraud: Host=postgres;Port=5432;Database=fraud;Username=fraud;Password=${POSTGRES_PASSWORD:-fraud}
+      ConnectionStrings__Fraud: Host=postgres;Port=5432;Database=fraud;Username=fraud;Password=${POSTGRES_PASSWORD:-fraud};Timeout=5
 
 volumes:
   kafka-data:
