@@ -105,6 +105,8 @@ services:
     build:
       context: .
       dockerfile: src/Fraud.Api/Dockerfile
+    # depends_on only gates the first start; this brings it back if it crashes later.
+    restart: on-failure
     depends_on:
       kafka:
         condition: service_healthy
@@ -121,6 +123,8 @@ services:
     build:
       context: .
       dockerfile: src/Fraud.Worker/Dockerfile
+    # e.g. Postgres briefly unavailable when the worker creates its tables: exit, restart, retry.
+    restart: on-failure
     depends_on:
       kafka:
         condition: service_healthy

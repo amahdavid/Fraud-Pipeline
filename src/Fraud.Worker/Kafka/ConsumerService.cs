@@ -26,8 +26,11 @@ public abstract class ConsumerService(IOptions<KafkaOptions> kafka, ILogger logg
             GroupId = GroupId,
             // A brand-new group starts from the oldest message, so nothing already on the topic is missed.
             AutoOffsetReset = AutoOffsetReset.Earliest,
-            // Milestone 3 keeps Kafka's automatic offset commits; milestone 4 switches to
-            // committing only after a message is fully processed.
+            // Commits still happen automatically every few seconds, but only for offsets we
+            // store ourselves after a message is finished (see StoreOffset below). Otherwise
+            // Kafka would mark a message done the moment Consume returned it, and a shutdown
+            // mid-message would skip it. Milestone 4 moves to explicit commits.
+            EnableAutoOffsetStore = false,
         };
 
         using var consumer = new ConsumerBuilder<string, string>(config)
@@ -62,6 +65,7 @@ public abstract class ConsumerService(IOptions<KafkaOptions> kafka, ILogger logg
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
+                    // Interrupted by shutdown: don't store the offset, so it's processed again on restart.
                     break;
                 }
                 catch (Exception ex)
@@ -70,6 +74,9 @@ public abstract class ConsumerService(IOptions<KafkaOptions> kafka, ILogger logg
                     Logger.LogError(ex, "Failed to process {Topic} partition {Partition} offset {Offset}",
                         message.Topic, message.Partition.Value, message.Offset.Value);
                 }
+
+                // Finished with this message (handled, or logged as failed): it may now be committed.
+                consumer.StoreOffset(message);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

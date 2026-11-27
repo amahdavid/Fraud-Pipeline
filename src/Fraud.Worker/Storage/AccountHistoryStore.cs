@@ -14,6 +14,8 @@ public interface IAccountHistoryStore
     Task RecordAsync(Transaction transaction, CancellationToken ct);
 }
 
+// Npgsql only writes UTC DateTimeOffsets to timestamptz, so every timestamp is converted
+// with ToUniversalTime() (same instant) in case a message arrives with another offset.
 public sealed class AccountHistoryStore(NpgsqlDataSource db) : IAccountHistoryStore
 {
     // Both lookups exclude the transaction's own id, so a replayed message doesn't count itself.
@@ -38,7 +40,7 @@ public sealed class AccountHistoryStore(NpgsqlDataSource db) : IAccountHistorySt
         await using var cmd = db.CreateCommand(HistorySql);
         cmd.Parameters.AddWithValue(transaction.AccountId);
         cmd.Parameters.AddWithValue(transaction.Id);
-        cmd.Parameters.AddWithValue(transaction.Timestamp);
+        cmd.Parameters.AddWithValue(transaction.Timestamp.ToUniversalTime());
         cmd.Parameters.AddWithValue(window);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -54,7 +56,7 @@ public sealed class AccountHistoryStore(NpgsqlDataSource db) : IAccountHistorySt
         cmd.Parameters.AddWithValue(transaction.Id);
         cmd.Parameters.AddWithValue(transaction.AccountId);
         cmd.Parameters.AddWithValue(transaction.Country);
-        cmd.Parameters.AddWithValue(transaction.Timestamp);
+        cmd.Parameters.AddWithValue(transaction.Timestamp.ToUniversalTime());
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }

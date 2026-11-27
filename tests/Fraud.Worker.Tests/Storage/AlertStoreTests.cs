@@ -37,6 +37,18 @@ public class AlertStoreTests(PostgresFixture postgres) : IClassFixture<PostgresF
     }
 
     [Fact]
+    public async Task Save_accepts_non_UTC_offsets()
+    {
+        var alert = NewAlert() with
+        {
+            Timestamp = DateTimeOffset.Parse("2026-11-27T07:00:00-05:00"),
+            DetectedAt = DateTimeOffset.Parse("2026-11-27T07:00:01-05:00"),
+        };
+
+        Assert.True(await _store.SaveAsync(alert, Ct));
+    }
+
+    [Fact]
     public async Task Save_same_alert_twice_stores_one_row()
     {
         var alert = NewAlert();

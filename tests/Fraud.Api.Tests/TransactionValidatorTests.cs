@@ -30,6 +30,15 @@ public class TransactionValidatorTests
     }
 
     [Fact]
+    public void Validate_converts_timestamp_to_UTC()
+    {
+        var outcome = TransactionValidator.Validate(Valid() with { Timestamp = DateTimeOffset.Parse("2026-11-27T07:00:00-05:00") });
+
+        Assert.Equal(TimeSpan.Zero, outcome.Transaction!.Timestamp.Offset);
+        Assert.Equal(At, outcome.Transaction.Timestamp);
+    }
+
+    [Fact]
     public void Validate_accepts_supported_currency_in_lower_case()
     {
         var outcome = TransactionValidator.Validate(Valid() with { Currency = "jpy" });

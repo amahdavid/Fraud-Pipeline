@@ -50,7 +50,8 @@ public static class TransactionValidator
         if (errors.Count > 0)
             return new ValidationOutcome(null, errors);
 
-        var transaction = new Transaction(id!, accountId!, request.Amount!.Value, currency!, country!, request.Timestamp!.Value);
+        // Store every timestamp in UTC; the instant is unchanged, only the offset is normalised.
+        var transaction = new Transaction(id!, accountId!, request.Amount!.Value, currency!, country!, request.Timestamp!.Value.ToUniversalTime());
         return new ValidationOutcome(transaction, errors);
     }
 

@@ -26,9 +26,9 @@ public sealed class AlertStore(NpgsqlDataSource db) : IAlertStore
         cmd.Parameters.AddWithValue(alert.Amount);
         cmd.Parameters.AddWithValue(alert.Currency);
         cmd.Parameters.AddWithValue(alert.Country);
-        cmd.Parameters.AddWithValue(alert.Timestamp);
+        cmd.Parameters.AddWithValue(alert.Timestamp.ToUniversalTime()); // Npgsql writes only UTC to timestamptz
         cmd.Parameters.AddWithValue(alert.Rules.ToArray());
-        cmd.Parameters.AddWithValue(alert.DetectedAt);
+        cmd.Parameters.AddWithValue(alert.DetectedAt.ToUniversalTime());
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
     }
 }

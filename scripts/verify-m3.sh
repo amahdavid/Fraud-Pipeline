@@ -62,17 +62,31 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:5080/transacti
 if [[ "$status" == "400" ]]; then pass "unsupported currency returns 400"; else fail "unsupported currency returns 400" "got $status"; fi
 
 # 6. A poison message doesn't stop the worker: produce bad JSON, then a second run must still be flagged.
-docker compose exec -T kafka sh -c \
-  "echo '{not json' | /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:29092 --topic transactions" >/dev/null 2>&1 || true
+#    Only warnings logged after this point count, so an old warning can't make it pass.
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sleep 1
+if docker compose exec -T kafka sh -c \
+     "echo '{not json' | /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:29092 --topic transactions" >/dev/null 2>&1; then
+  produced=yes
+else
+  produced=no
+fi
 run2="m3-poison-$(date +%s)"
 found2=$(simulate_and_wait "$run2")
 state2=$(docker compose ps worker --format '{{.State}}' 2>/dev/null || true)
-warned=$(docker compose logs worker 2>/dev/null | grep -c "Skipping unreadable transaction" || true)
+warned=$(docker compose logs --since "$since" worker 2>/dev/null | grep -c "Skipping unreadable transaction" || true)
+[[ "$produced" == "yes" ]] || warned=0
 if [[ "$found2" == "$(expected_for "$run2")" && "$state2" == "running" && "${warned:-0}" -gt 0 ]]; then
   pass "worker skips a poison message and keeps flagging"
 else
   fail "worker skips a poison message and keeps flagging" "alerts: $(tr '\n' ' ' <<<"$found2")state '$state2', warnings $warned"
 fi
+
+# 7. The worker and API come back by themselves if they crash (e.g. Postgres briefly down at startup).
+for svc in worker api; do
+  policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(docker compose ps -q "$svc" 2>/dev/null)" 2>/dev/null || true)
+  if [[ "$policy" == "on-failure" ]]; then pass "$svc restarts on failure"; else fail "$svc restarts on failure" "policy '${policy:-none}'"; fi
+done
 
 if [[ $failures -gt 0 ]]; then
   echo "$failures check(s) failed"

@@ -70,6 +70,19 @@ public class AccountHistoryStoreTests(PostgresFixture postgres) : IClassFixture<
     }
 
     [Fact]
+    public async Task Record_and_GetHistory_accept_non_UTC_offsets()
+    {
+        // 07:00-05:00 is 12:00Z. Npgsql refuses non-UTC DateTimeOffsets for timestamptz,
+        // which used to make the whole message fail and skip every rule.
+        var local = T.ToOffset(TimeSpan.FromHours(-5));
+        await _store.RecordAsync(Tx(local - TimeSpan.FromSeconds(30), "CA"), Ct);
+
+        var history = await _store.GetHistoryAsync(Tx(local, "GB"), Window, Ct);
+
+        Assert.Equal(new AccountHistory(1, "CA"), history);
+    }
+
+    [Fact]
     public async Task EnsureCreated_survives_concurrent_first_runs()
     {
         // A fresh, empty schema, so the tables really are created here (as when two
