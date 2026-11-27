@@ -10,6 +10,10 @@ public sealed record ValidationOutcome(Transaction? Transaction, Dictionary<stri
 
 public static class TransactionValidator
 {
+    // Ids become Kafka keys and database keys; cap them so a runaway value is a clear 400,
+    // not a 503 when Kafka rejects an oversized message.
+    public const int MaxIdLength = 128;
+
     public static ValidationOutcome Validate(CreateTransactionRequest request)
     {
         var errors = new Dictionary<string, string[]>();
@@ -17,10 +21,14 @@ public static class TransactionValidator
         var id = request.Id?.Trim();
         if (string.IsNullOrEmpty(id))
             errors["id"] = ["Id is required."];
+        else if (id.Length > MaxIdLength)
+            errors["id"] = [$"Id must be at most {MaxIdLength} characters."];
 
         var accountId = request.AccountId?.Trim();
         if (string.IsNullOrEmpty(accountId))
             errors["accountId"] = ["Account id is required."];
+        else if (accountId.Length > MaxIdLength)
+            errors["accountId"] = [$"Account id must be at most {MaxIdLength} characters."];
 
         if (request.Amount is not > 0m)
             errors["amount"] = ["Amount is required and must be greater than 0."];

@@ -1,5 +1,4 @@
 // Publishes transactions to the `transactions` topic as JSON, keyed by account id.
-using System.Text.Json;
 using Confluent.Kafka;
 using Fraud.Contracts;
 
@@ -28,7 +27,7 @@ public sealed class KafkaTransactionPublisher(
         {
             // Same key -> same partition, so one account's transactions stay in order.
             Key = transaction.AccountId,
-            Value = JsonSerializer.Serialize(transaction, JsonSerializerOptions.Web),
+            Value = TransactionJson.Serialize(transaction),
         };
 
         try

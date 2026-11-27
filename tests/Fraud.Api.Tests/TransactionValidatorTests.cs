@@ -45,7 +45,17 @@ public class TransactionValidatorTests
         { "country", Valid() with { Country = "CAN" } },
         { "country", Valid() with { Country = "C1" } },
         { "timestamp", Valid() with { Timestamp = null } },
+        { "id", Valid() with { Id = new string('x', 129) } },
+        { "accountId", Valid() with { AccountId = new string('a', 129) } },
     };
+
+    [Fact]
+    public void Validate_accepts_ids_up_to_128_characters()
+    {
+        var outcome = TransactionValidator.Validate(Valid() with { Id = new string('x', 128), AccountId = new string('a', 128) });
+
+        Assert.True(outcome.IsValid);
+    }
 
     [Theory]
     [MemberData(nameof(BadRequests))]

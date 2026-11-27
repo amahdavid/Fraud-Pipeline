@@ -1,7 +1,6 @@
 // Integration tests for KafkaTransactionPublisher against the real broker on localhost:9092.
 // They need the Compose stack running (`docker compose up -d`).
 using System.Diagnostics;
-using System.Text.Json;
 using Confluent.Kafka;
 using Fraud.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -45,7 +44,7 @@ public class KafkaTransactionPublisherTests
 
         Assert.NotNull(message);
         Assert.Equal(transaction.AccountId, message.Message.Key);
-        Assert.Equal(transaction, JsonSerializer.Deserialize<Transaction>(message.Message.Value, JsonSerializerOptions.Web));
+        Assert.Equal(transaction, TransactionJson.Deserialize(message.Message.Value));
     }
 
     [Fact]
