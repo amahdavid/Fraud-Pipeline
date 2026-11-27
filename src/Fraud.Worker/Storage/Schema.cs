@@ -29,6 +29,11 @@ public static class Schema
             rules          text[]        NOT NULL,
             detected_at    timestamptz   NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS processed_transactions (
+            transaction_id text        PRIMARY KEY,
+            processed_at   timestamptz NOT NULL
+        );
         """;
 
     public static async Task EnsureCreatedAsync(NpgsqlDataSource db, CancellationToken ct)

@@ -37,6 +37,7 @@ check_partitions() {
 check_partitions transactions 3
 check_partitions alerts 3
 check_partitions transactions-dlq 1
+check_partitions alerts-dlq 1
 
 # 4. Programs on the Mac can reach Kafka on 127.0.0.1:9092, and the broker
 #    advertises an address they can use (localhost, not the container name).
