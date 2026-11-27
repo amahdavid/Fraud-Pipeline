@@ -10,6 +10,11 @@ builder.Services.AddProblemDetails();
 // (by default Development throws instead, which surfaces as a 500 page).
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
+// Kafka: one producer for the whole app (it's thread-safe and holds the connections).
+var kafkaOptions = builder.Configuration.GetSection(KafkaOptions.Section).Get<KafkaOptions>() ?? new KafkaOptions();
+builder.Services.AddSingleton(_ => KafkaTransactionPublisher.BuildProducer(kafkaOptions));
+builder.Services.AddSingleton<ITransactionPublisher, KafkaTransactionPublisher>();
+
 var app = builder.Build();
 
 app.UseStatusCodePages();

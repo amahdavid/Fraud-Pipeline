@@ -5,4 +5,8 @@
     <ProjectReference Include="..\Fraud.Contracts\Fraud.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
+  </ItemGroup>
+
 </Project>
