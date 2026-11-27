@@ -2,8 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/Fraud.Api/Fraud.Api.csproj" />
     <Project Path="src/Fraud.Contracts/Fraud.Contracts.csproj" />
+    <Project Path="src/Fraud.Worker/Fraud.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fraud.Api.Tests/Fraud.Api.Tests.csproj" />
+    <Project Path="tests/Fraud.Worker.Tests/Fraud.Worker.Tests.csproj" />
   </Folder>
 </Solution>

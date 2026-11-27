@@ -37,6 +37,8 @@ public static class TransactionValidator
         var currency = request.Currency?.Trim().ToUpperInvariant();
         if (!IsLetters(currency, 3))
             errors["currency"] = ["Currency must be a 3-letter code, e.g. CAD."];
+        else if (!Currencies.Supported.Contains(currency))
+            errors["currency"] = [$"Currency must be one of {string.Join(", ", Currencies.Supported.Order())}."];
 
         var country = request.Country?.Trim().ToUpperInvariant();
         if (!IsLetters(country, 2))

@@ -29,6 +29,23 @@ public class TransactionValidatorTests
         Assert.Equal("CA", outcome.Transaction.Country);
     }
 
+    [Fact]
+    public void Validate_accepts_supported_currency_in_lower_case()
+    {
+        var outcome = TransactionValidator.Validate(Valid() with { Currency = "jpy" });
+
+        Assert.True(outcome.IsValid);
+        Assert.Equal("JPY", outcome.Transaction!.Currency);
+    }
+
+    [Fact]
+    public void Validate_unsupported_currency_lists_the_supported_ones()
+    {
+        var outcome = TransactionValidator.Validate(Valid() with { Currency = "AUD" });
+
+        Assert.Equal(["Currency must be one of CAD, EUR, GBP, JPY, USD."], outcome.Errors["currency"]);
+    }
+
     public static TheoryData<string, CreateTransactionRequest> BadRequests => new()
     {
         { "id", Valid() with { Id = null } },
@@ -41,6 +58,7 @@ public class TransactionValidatorTests
         { "currency", Valid() with { Currency = "CA" } },
         { "currency", Valid() with { Currency = "CADX" } },
         { "currency", Valid() with { Currency = "C4D" } },
+        { "currency", Valid() with { Currency = "AUD" } },
         { "country", Valid() with { Country = null } },
         { "country", Valid() with { Country = "CAN" } },
         { "country", Valid() with { Country = "C1" } },

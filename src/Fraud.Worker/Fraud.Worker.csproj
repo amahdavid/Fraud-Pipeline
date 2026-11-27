@@ -1,0 +1,12 @@
+<!-- The fraud worker: the fraud-detector and alert-store consumer groups in one process. -->
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Fraud.Contracts\Fraud.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
+  </ItemGroup>
+
+</Project>
