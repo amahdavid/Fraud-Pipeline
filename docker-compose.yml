@@ -1,6 +1,9 @@
 # Local stack for the fraud pipeline. `docker compose up -d` starts it all.
-# Milestone 1: a single Kafka node (KRaft, no ZooKeeper) and a one-shot
-# container that creates the topics. Later milestones add the rest.
+# Kafka (KRaft, no ZooKeeper), a one-shot topic creator, Kafka UI, Postgres,
+# and the transactions API. Later milestones add the worker and Keycloak.
+
+# Fixed project name, so volumes stay `fraud-pipeline_*` even if the folder is renamed.
+name: fraud-pipeline
 
 services:
   # One node that is both broker and controller (KRaft mode).
@@ -93,6 +96,20 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # The transactions API (src/Fraud.Api). http://localhost:5080 from the Mac;
+  # `dotnet run` uses 5081, so both can run at the same time.
+  api:
+    build:
+      context: .
+      dockerfile: src/Fraud.Api/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5080:8080"
+    environment:
+      Kafka__BootstrapServers: kafka:29092
 
 volumes:
   kafka-data:

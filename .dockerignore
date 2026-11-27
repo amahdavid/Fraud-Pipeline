@@ -1,0 +1,7 @@
+# Keep build output, git history and local notes out of Docker build contexts.
+**/bin
+**/obj
+.git
+docs
+.superpowers
+tests
