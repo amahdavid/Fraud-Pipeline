@@ -84,6 +84,26 @@ public class TransactionEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Post_timestamp_without_offset_returns_400()
+    {
+        // "12:00:00" with no Z or +hh:mm would be read in the host's local time zone,
+        // so the same request would mean different instants on the Mac and in Docker.
+        var response = await Post(ValidBody.Replace("2026-11-27T12:00:00Z", "2026-11-27T12:00:00"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(_fake.Published);
+    }
+
+    [Fact]
+    public async Task Post_timestamp_with_explicit_offset_is_accepted()
+    {
+        var response = await Post(ValidBody.Replace("2026-11-27T12:00:00Z", "2026-11-27T07:00:00-05:00"));
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-27T12:00:00Z"), Assert.Single(_fake.Published).Timestamp);
+    }
+
+    [Fact]
     public async Task Post_empty_body_returns_400()
     {
         var response = await Post("");
