@@ -1,9 +1,9 @@
 // Sends the scripted scenario to the transactions API, one POST at a time, in order.
 // Usage: dotnet run --project src/Fraud.Simulator -- [--api http://localhost:5080] [--run <id>]
 using System.Net;
-using System.Text;
 using System.Text.Json;
-using Fraud.Contracts;
+using System.Text;
+using Fraud.Contracts.Serialization;
 using Fraud.Simulator;
 
 var api = "http://localhost:5080";

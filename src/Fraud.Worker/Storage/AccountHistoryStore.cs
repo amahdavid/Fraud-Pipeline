@@ -1,6 +1,7 @@
 // Remembers each account's past transactions in Postgres so the rules survive restarts
 // and partition moves between workers.
-using Fraud.Contracts;
+using Fraud.Contracts.Models;
+using Fraud.Worker.Models;
 using Npgsql;
 
 namespace Fraud.Worker.Storage;

@@ -1,11 +1,9 @@
 // The scripted burst the simulator sends: ordinary traffic plus four transactions that
 // should each break one fraud rule.
-using Fraud.Contracts;
+using Fraud.Contracts.Models;
+using Fraud.Simulator.Models;
 
 namespace Fraud.Simulator;
-
-/// <param name="ExpectedRules">Rule names the worker should flag this transaction with (empty = none).</param>
-public sealed record ScriptedTransaction(Transaction Transaction, string[] ExpectedRules);
 
 public static class Scenario
 {

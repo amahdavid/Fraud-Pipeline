@@ -1,5 +1,7 @@
 // Publishes alerts to the `alerts` topic as JSON, keyed by account id.
 using Confluent.Kafka;
+using Fraud.Contracts.Models;
+using Fraud.Contracts.Serialization;
 using Fraud.Contracts;
 
 namespace Fraud.Worker.Kafka;

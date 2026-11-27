@@ -438,3 +438,6 @@ __pycache__/
 docs/
 .claude/
 CLAUDE.md
+
+# JetBrains IDE settings
+.idea/

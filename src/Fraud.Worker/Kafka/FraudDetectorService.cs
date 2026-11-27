@@ -1,7 +1,10 @@
 // Consumer group `fraud-detector`: reads transactions, runs the rules, publishes alerts.
 using System.Text.Json;
 using Confluent.Kafka;
+using Fraud.Contracts.Models;
+using Fraud.Contracts.Serialization;
 using Fraud.Contracts;
+using Fraud.Worker.Rules;
 using Microsoft.Extensions.Options;
 
 namespace Fraud.Worker.Kafka;

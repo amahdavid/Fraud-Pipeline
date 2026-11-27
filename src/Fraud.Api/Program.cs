@@ -1,5 +1,7 @@
 // Entry point for the transactions API: wires up services and maps the endpoints.
-using Fraud.Api;
+using Fraud.Api.Endpoints;
+using Fraud.Api.Publishing;
+using Fraud.Api.Validation;
 
 var builder = WebApplication.CreateBuilder(args);
 

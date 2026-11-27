@@ -1,6 +1,6 @@
 // Entry point for the fraud worker: wires up storage, the detector and both consumer groups.
-using Fraud.Worker;
 using Fraud.Worker.Kafka;
+using Fraud.Worker.Rules;
 using Fraud.Worker.Storage;
 using Microsoft.Extensions.Options;
 using Npgsql;

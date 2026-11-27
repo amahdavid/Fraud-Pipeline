@@ -1,6 +1,8 @@
 // Consumer group `alert-store`: reads alerts and saves them to Postgres.
 using System.Text.Json;
 using Confluent.Kafka;
+using Fraud.Contracts.Models;
+using Fraud.Contracts.Serialization;
 using Fraud.Contracts;
 using Fraud.Worker.Storage;
 using Microsoft.Extensions.Options;

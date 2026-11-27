@@ -1,5 +1,5 @@
 // Saves alerts to Postgres, once per transaction id (a replayed alert doesn't add a second row).
-using Fraud.Contracts;
+using Fraud.Contracts.Models;
 using Npgsql;
 
 namespace Fraud.Worker.Storage;
