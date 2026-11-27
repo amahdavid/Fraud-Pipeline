@@ -2,12 +2,14 @@
   <Folder Name="/src/">
     <Project Path="src/Fraud.Api/Fraud.Api.csproj" />
     <Project Path="src/Fraud.Contracts/Fraud.Contracts.csproj" />
+    <Project Path="src/Fraud.Redrive/Fraud.Redrive.csproj" />
     <Project Path="src/Fraud.Simulator/Fraud.Simulator.csproj" />
     <Project Path="src/Fraud.Worker/Fraud.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fraud.Api.Tests/Fraud.Api.Tests.csproj" />
     <Project Path="tests/Fraud.Contracts.Tests/Fraud.Contracts.Tests.csproj" />
+    <Project Path="tests/Fraud.Redrive.Tests/Fraud.Redrive.Tests.csproj" />
     <Project Path="tests/Fraud.Simulator.Tests/Fraud.Simulator.Tests.csproj" />
     <Project Path="tests/Fraud.Worker.Tests/Fraud.Worker.Tests.csproj" />
   </Folder>

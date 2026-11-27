@@ -147,6 +147,24 @@ else
   fail "after the outage: new transactions flagged, no alert dead-lettered" "alerts: $(tr '\n' ' ' <<<"$found2")alerts-dlq $alerts_dlq_before → $alerts_dlq_after"
 fi
 
+# 8. Redrive: the outage transaction from check 6 has no alert yet; sending it back from the DLQ
+#    gets it flagged, and a second redrive doesn't send it again.
+before_redrive=$(psql_q "select count(*) from alerts where transaction_id = '$R-outage'")
+out1=$(dotnet run --project src/Fraud.Redrive -- --topic transactions-dlq 2>&1 || true)
+flagged=""
+for _ in $(seq 1 30); do
+  flagged=$(alerts_for "$R" | grep -F "$R-outage:" || true)
+  [[ -n "$flagged" ]] && break
+  sleep 1
+done
+out2=$(dotnet run --project src/Fraud.Redrive -- --topic transactions-dlq 2>&1 || true)
+if [[ "$before_redrive" == "0" && "$out1" == *"redrive"*"$R-outage"* && "$flagged" == "$R-outage:HighAmount" && "$out2" != *"$R-outage"* ]]; then
+  pass "redrive sends the outage transaction back and it gets flagged, once"
+else
+  fail "redrive sends the outage transaction back and it gets flagged, once" \
+    "alert before $before_redrive, after '${flagged:-none}', second run mentions it: $([[ "$out2" == *"$R-outage"* ]] && echo yes || echo no)"
+fi
+
 # 7. Rebalance: stop one worker; the other takes all three partitions and keeps going.
 if [[ ${#names[@]} -eq 2 ]]; then
   docker stop "${names[1]}" >/dev/null 2>&1
@@ -158,7 +176,8 @@ if [[ ${#names[@]} -eq 2 ]]; then
   done
   R3="$R-solo"
   found3=$(simulate_and_wait "$R3")
-  still=$(psql_q "select count(*) from alerts where transaction_id like '$R-%' and transaction_id not like '$R-after-%' and transaction_id not like '$R-solo-%'")
+  # The first simulator run's alerts only (not the -after/-solo runs, nor the redriven outage one).
+  still=$(psql_q "select count(*) from alerts where transaction_id like '$R-%' and transaction_id not like '$R-after-%' and transaction_id not like '$R-solo-%' and transaction_id <> '$R-outage'")
   docker start "${names[1]}" >/dev/null 2>&1
   if [[ "$took" == "0 1 2" && "$found3" == "$(expected_for "$R3")" && "$still" == "4" ]]; then
     pass "one worker stopped: the other takes all partitions, nothing re-flagged"
