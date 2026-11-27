@@ -1,4 +1,4 @@
-// Integration tests for KafkaTransactionPublisher against the real broker on localhost:9092.
+// Integration tests for KafkaTransactionPublisher against the real broker on 127.0.0.1:9092.
 // They need the Compose stack running (`docker compose up -d`).
 using System.Diagnostics;
 using Confluent.Kafka;
@@ -10,6 +10,20 @@ namespace Fraud.Api.Tests;
 [Trait("Category", "Integration")]
 public class KafkaTransactionPublisherTests
 {
+    // 127.0.0.1, not "localhost": localhost also resolves to IPv6 ::1, where nothing listens,
+    // and a client that picks ::1 can stall past the 10s send timeout.
+    private const string Broker = "127.0.0.1:9092";
+
+    [Fact]
+    public void Broker_advertises_an_IPv4_address_to_the_Mac()
+    {
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = Broker }).Build();
+
+        var metadata = admin.GetMetadata(TimeSpan.FromSeconds(10));
+
+        Assert.Equal("127.0.0.1", Assert.Single(metadata.Brokers).Host);
+    }
+
     private static Transaction NewTransaction(string accountId) => new(
         Id: $"tx-{Guid.NewGuid():N}",
         AccountId: accountId,
@@ -27,7 +41,7 @@ public class KafkaTransactionPublisherTests
     [Fact]
     public async Task Publish_writes_json_keyed_by_account_id()
     {
-        var publisher = NewPublisher("localhost:9092", out var producer);
+        var publisher = NewPublisher(Broker, out var producer);
         using var _ = producer;
         var transaction = NewTransaction($"acc-{Guid.NewGuid():N}");
 
@@ -35,7 +49,7 @@ public class KafkaTransactionPublisherTests
 
         using var consumer = new ConsumerBuilder<string, string>(new ConsumerConfig
         {
-            BootstrapServers = "localhost:9092",
+            BootstrapServers = Broker,
             GroupId = $"test-{Guid.NewGuid():N}",
             EnableAutoCommit = false,
         }).Build();
@@ -50,7 +64,7 @@ public class KafkaTransactionPublisherTests
     [Fact]
     public async Task Same_account_always_lands_on_the_same_partition()
     {
-        var publisher = NewPublisher("localhost:9092", out var producer);
+        var publisher = NewPublisher(Broker, out var producer);
         using var _ = producer;
         var accountId = $"acc-{Guid.NewGuid():N}";
 

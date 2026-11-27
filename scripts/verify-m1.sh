@@ -38,15 +38,15 @@ check_partitions transactions 3
 check_partitions alerts 3
 check_partitions transactions-dlq 1
 
-# 4. Programs on the Mac can reach Kafka on localhost:9092, and the broker
+# 4. Programs on the Mac can reach Kafka on 127.0.0.1:9092, and the broker
 #    advertises an address they can use (localhost, not the container name).
 host_list=$(docker run --rm --network host "$KAFKA_IMAGE" \
-              /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list 2>/dev/null || true)
-if grep -qx transactions <<<"$host_list"; then pass "host listener localhost:9092 works"; else fail "host listener localhost:9092 works"; fi
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list 2>/dev/null || true)
+if grep -qx transactions <<<"$host_list"; then pass "host listener 127.0.0.1:9092 works"; else fail "host listener 127.0.0.1:9092 works"; fi
 
 # 4b. The check above runs inside the Docker VM; this one runs on the Mac
 #     itself, the path `dotnet run` will take.
-if nc -z localhost 9092 >/dev/null 2>&1; then pass "Mac reaches localhost:9092"; else fail "Mac reaches localhost:9092"; fi
+if nc -z 127.0.0.1 9092 >/dev/null 2>&1; then pass "Mac reaches 127.0.0.1:9092"; else fail "Mac reaches 127.0.0.1:9092"; fi
 
 # 4c. Published ports listen on loopback only, so the unauthenticated broker,
 #     Postgres (default password) and Kafka UI are not exposed to the network.

@@ -5,5 +5,5 @@ public sealed class KafkaOptions
 {
     public const string Section = "Kafka";
 
-    public string BootstrapServers { get; set; } = "localhost:9092";
+    public string BootstrapServers { get; set; } = "127.0.0.1:9092";
 }
