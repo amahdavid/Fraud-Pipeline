@@ -1,0 +1,8 @@
+<!-- The transactions API: POST /transactions publishes to Kafka. -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Fraud.Contracts\Fraud.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

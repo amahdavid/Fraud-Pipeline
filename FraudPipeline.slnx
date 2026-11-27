@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Fraud.Api/Fraud.Api.csproj" />
+    <Project Path="src/Fraud.Contracts/Fraud.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Fraud.Api.Tests/Fraud.Api.Tests.csproj" />
+  </Folder>
+</Solution>
