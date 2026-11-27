@@ -1,5 +1,5 @@
-// Integration test for ConsumerService against the real broker: a message whose handling is
-// interrupted by shutdown must not be marked as done, so it's processed again on restart.
+// Integration tests for ConsumerService against the real broker: when offsets are committed,
+// and what happens to a message that couldn't be finished.
 using Confluent.Kafka;
 using Fraud.Contracts;
 using Fraud.Worker.Kafka;
@@ -48,6 +48,83 @@ public class ConsumerServiceTests
         {
             if (logLevel == LogLevel.Warning) Interlocked.Increment(ref _warnings);
         }
+    }
+
+    /// <summary>
+    /// Handles only the test's marker message (by key) and ignores everything else on the topic.
+    /// Throws for the marker the first <paramref name="failures"/> times it sees it.
+    /// </summary>
+    private sealed class MarkerConsumer(string groupId, string markerKey, int failures)
+        : ConsumerService(Options.Create(new KafkaOptions { BootstrapServers = Broker }), NullLogger.Instance)
+    {
+        private int _seen;
+        public int Seen => _seen;
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override string Topic => Topics.Transactions;
+        protected override string GroupId => groupId;
+        protected override TimeSpan RetryDelay => TimeSpan.FromMilliseconds(50);
+
+        protected override Task HandleAsync(ConsumeResult<string, string> message, CancellationToken ct)
+        {
+            if (message.Message.Key != markerKey) return Task.CompletedTask;
+            if (Interlocked.Increment(ref _seen) <= failures) throw new InvalidOperationException("not yet");
+            Done.TrySetResult();
+            return Task.CompletedTask;
+        }
+    }
+
+    private static async Task<TopicPartitionOffset> ProduceMarker(string key, CancellationToken ct)
+    {
+        using var producer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = Broker }).Build();
+        var delivery = await producer.ProduceAsync(Topics.Transactions, new Message<string, string> { Key = key, Value = "{}" }, ct);
+        return delivery.TopicPartitionOffset;
+    }
+
+    private static Offset CommittedOffset(string groupId, TopicPartition partition)
+    {
+        using var probe = new ConsumerBuilder<string, string>(new ConsumerConfig { BootstrapServers = Broker, GroupId = groupId }).Build();
+        return probe.Committed([partition], TimeSpan.FromSeconds(10)).Single().Offset;
+    }
+
+    [Fact]
+    public async Task Successful_handling_commits_the_next_offset()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var groupId = $"test-commit-{Guid.NewGuid():N}";
+        var key = $"marker-{Guid.NewGuid():N}";
+        var marker = await ProduceMarker(key, ct);
+        var service = new MarkerConsumer(groupId, key, failures: 0);
+
+        await service.StartAsync(ct);
+        await service.Done.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
+        await Task.Delay(500, ct); // the commit happens right after HandleAsync returns
+        var committed = CommittedOffset(groupId, marker.TopicPartition);
+        await service.StopAsync(ct);
+
+        // At least past the marker: other tests may add messages after it on the same partition,
+        // which this consumer also finishes and commits.
+        Assert.True(committed.Value >= marker.Offset.Value + 1, $"committed {committed}, marker at {marker.Offset}");
+    }
+
+    [Fact]
+    public async Task Failed_handling_seeks_back_and_retries_the_same_message()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var groupId = $"test-seek-{Guid.NewGuid():N}";
+        var key = $"marker-{Guid.NewGuid():N}";
+        var marker = await ProduceMarker(key, ct);
+        var service = new MarkerConsumer(groupId, key, failures: 2);
+
+        await service.StartAsync(ct);
+        await service.Done.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
+        await Task.Delay(500, ct);
+        var committed = CommittedOffset(groupId, marker.TopicPartition);
+        await service.StopAsync(ct);
+
+        Assert.Equal(3, service.Seen);
+        // At least past the marker: other tests may add messages after it on the same partition,
+        // which this consumer also finishes and commits.
+        Assert.True(committed.Value >= marker.Offset.Value + 1, $"committed {committed}, marker at {marker.Offset}");
     }
 
     [Fact]
