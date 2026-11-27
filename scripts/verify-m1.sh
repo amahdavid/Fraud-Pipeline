@@ -44,6 +44,21 @@ host_list=$(docker run --rm --network host "$KAFKA_IMAGE" \
               /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list 2>/dev/null || true)
 if grep -qx transactions <<<"$host_list"; then pass "host listener localhost:9092 works"; else fail "host listener localhost:9092 works"; fi
 
+# 4b. The check above runs inside the Docker VM; this one runs on the Mac
+#     itself, the path `dotnet run` will take.
+if nc -z localhost 9092 >/dev/null 2>&1; then pass "Mac reaches localhost:9092"; else fail "Mac reaches localhost:9092"; fi
+
+# 4c. Published ports listen on loopback only, so the unauthenticated broker,
+#     Postgres (default password) and Kafka UI are not exposed to the network.
+check_loopback() {
+  local svc=$1 port=$2 bound
+  bound=$(docker compose port "$svc" "$port" 2>/dev/null || true)
+  if [[ "$bound" == 127.0.0.1:* ]]; then pass "$svc:$port bound to 127.0.0.1"; else fail "$svc:$port bound to 127.0.0.1" "got '${bound:-none}'"; fi
+}
+check_loopback kafka 9092
+check_loopback postgres 5432
+check_loopback kafka-ui 8080
+
 # 5. Postgres accepts connections for the fraud database.
 if docker compose exec -T postgres pg_isready -U fraud -d fraud >/dev/null 2>&1; then pass "postgres is ready"; else fail "postgres is ready"; fi
 
