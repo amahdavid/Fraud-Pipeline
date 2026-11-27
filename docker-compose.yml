@@ -59,5 +59,39 @@ services:
         echo "Topics:"
         $$topics --bootstrap-server $$bs --list
 
+  # Web UI for browsing topics, partitions and messages: http://localhost:8085
+  # (not 8080, which Keycloak will use in milestone 5).
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8085:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+
+  # Stores the dedupe table and flagged alerts (tables come in milestones 3-4).
+  # From the Mac it's on localhost:5433, because 5432 is often already taken
+  # by a local Postgres. Containers use postgres:5432.
+  postgres:
+    image: postgres:17.12
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: fraud
+      POSTGRES_USER: fraud
+      # Local-only default; override by copying .env.example to .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraud}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fraud -d fraud"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   kafka-data:
+  pg-data:

@@ -16,7 +16,12 @@ fail() { echo "FAIL $1${2:+ ($2)}"; failures=$((failures + 1)); }
 health=$(docker compose ps kafka --format '{{.Health}}' 2>/dev/null || true)
 if [[ "$health" == "healthy" ]]; then pass "kafka is healthy"; else fail "kafka is healthy" "got '${health:-not running}'"; fi
 
-# 2. The topic init container ran and exited cleanly.
+# 2. The topic init container ran and exited cleanly. It may still be running
+#    right after `docker compose up -d`, so give it up to 60 seconds.
+for _ in $(seq 1 30); do
+  [[ "$(docker compose ps -a kafka-init --format '{{.State}}' 2>/dev/null)" == "running" ]] || break
+  sleep 2
+done
 init_exit=$(docker compose ps -a kafka-init --format '{{.ExitCode}}' 2>/dev/null || true)
 init_state=$(docker compose ps -a kafka-init --format '{{.State}}' 2>/dev/null || true)
 if [[ "$init_state" == "exited" && "$init_exit" == "0" ]]; then pass "kafka-init exited 0"; else fail "kafka-init exited 0" "state '${init_state:-missing}', exit '${init_exit:-n/a}'"; fi
@@ -38,6 +43,22 @@ check_partitions transactions-dlq 1
 host_list=$(docker run --rm --network host "$KAFKA_IMAGE" \
               /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list 2>/dev/null || true)
 if grep -qx transactions <<<"$host_list"; then pass "host listener localhost:9092 works"; else fail "host listener localhost:9092 works"; fi
+
+# 5. Postgres accepts connections for the fraud database.
+if docker compose exec -T postgres pg_isready -U fraud -d fraud >/dev/null 2>&1; then pass "postgres is ready"; else fail "postgres is ready"; fi
+
+# 6. Postgres is reachable from the Mac on host port 5433 (5432 is often
+#    taken by a local Postgres install).
+if nc -z localhost 5433 >/dev/null 2>&1; then pass "postgres on localhost:5433"; else fail "postgres on localhost:5433"; fi
+
+# 7. Kafka UI is up, connected to the cluster, and sees the three topics.
+ui_topics=$(curl -fsS "http://localhost:8085/api/clusters/local/topics" 2>/dev/null \
+              | grep -o '"name":"[^"]*"' | cut -d'"' -f4 || true)
+missing=""
+for t in transactions alerts transactions-dlq; do
+  grep -qx "$t" <<<"$ui_topics" || missing="$missing $t"
+done
+if [[ -z "$missing" ]]; then pass "Kafka UI shows the three topics"; else fail "Kafka UI shows the three topics" "missing:$missing"; fi
 
 if [[ $failures -gt 0 ]]; then
   echo "$failures check(s) failed"
