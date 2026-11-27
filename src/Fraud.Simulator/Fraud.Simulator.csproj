@@ -1,0 +1,12 @@
+<!-- Console app that POSTs a scripted burst of transactions to the API, some of them suspicious. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Fraud.Contracts\Fraud.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>
