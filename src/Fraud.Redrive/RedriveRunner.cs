@@ -6,8 +6,12 @@ using Fraud.Redrive.Models;
 
 namespace Fraud.Redrive;
 
-public sealed class RedriveRunner(string bootstrapServers, TextWriter output, string? groupId = null)
+public sealed class RedriveRunner(
+    string bootstrapServers, TextWriter output, string? groupId = null, TimeSpan? assignmentTimeout = null)
 {
+    // How long to wait for Kafka to hand us the topic's partitions before giving up.
+    private readonly TimeSpan _assignmentTimeout = assignmentTimeout ?? TimeSpan.FromSeconds(30);
+
     public async Task<RedriveSummary> RunAsync(string dlqTopic, bool dryRun, CancellationToken ct)
     {
         using var consumer = new ConsumerBuilder<string, string>(new ConsumerConfig
@@ -33,21 +37,41 @@ public sealed class RedriveRunner(string bootstrapServers, TextWriter output, st
         consumer.Subscribe(dlqTopic);
         var atEnd = new HashSet<TopicPartition>();
         int redriven = 0, skipped = 0;
-        var deadline = DateTime.UtcNow.AddSeconds(30); // give up waiting for an assignment eventually
+        var assignDeadline = DateTime.UtcNow + _assignmentTimeout;
+        var completed = false;
+        string? stoppedBecause = null;
 
-        while (!ct.IsCancellationRequested && DateTime.UtcNow < deadline)
+        // Only the wait for the first assignment has a deadline; once we have the partitions we read
+        // until the end of every one of them, however big the DLQ is.
+        while (!ct.IsCancellationRequested)
         {
-            var result = consumer.Consume(TimeSpan.FromMilliseconds(500));
+            if (consumer.Assignment.Count == 0 && DateTime.UtcNow > assignDeadline)
+            {
+                stoppedBecause = $"no partitions of {dlqTopic} assigned within {_assignmentTimeout.TotalSeconds:0}s (is Kafka reachable at {bootstrapServers}?)";
+                break;
+            }
+
+            ConsumeResult<string, string>? result;
+            try
+            {
+                result = consumer.Consume(TimeSpan.FromMilliseconds(500));
+            }
+            catch (ConsumeException ex)
+            {
+                stoppedBecause = ex.Error.Reason;
+                break;
+            }
+
             if (result is null)
             {
-                if (consumer.Assignment.Count > 0 && consumer.Assignment.All(atEnd.Contains)) break;
+                if (consumer.Assignment.Count > 0 && consumer.Assignment.All(atEnd.Contains)) { completed = true; break; }
                 continue;
             }
 
             if (result.IsPartitionEOF)
             {
                 atEnd.Add(result.TopicPartition);
-                if (consumer.Assignment.All(atEnd.Contains)) break;
+                if (consumer.Assignment.All(atEnd.Contains)) { completed = true; break; }
                 continue;
             }
             atEnd.Remove(result.TopicPartition);
@@ -78,7 +102,10 @@ public sealed class RedriveRunner(string bootstrapServers, TextWriter output, st
                 consumer.Commit(result); // done with this dead letter, whichever way it went
         }
 
+        if (!completed)
+            output.WriteLine($"stopped early: {stoppedBecause ?? "cancelled"}");
+
         consumer.Close();
-        return new RedriveSummary(redriven, skipped);
+        return new RedriveSummary(redriven, skipped, completed);
     }
 }

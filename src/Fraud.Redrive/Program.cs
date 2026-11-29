@@ -24,4 +24,4 @@ if (topic is not (Topics.TransactionsDlq or Topics.AlertsDlq))
 
 var summary = await new RedriveRunner(bootstrap, Console.Out).RunAsync(topic, dryRun, CancellationToken.None);
 Console.WriteLine($"{(dryRun ? "dry run: would redrive" : "redriven")} {summary.Redriven}, skipped {summary.Skipped}");
-return 0;
+return summary.Completed ? 0 : 1; // non-zero if it didn't read the whole DLQ

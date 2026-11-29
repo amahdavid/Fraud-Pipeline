@@ -15,6 +15,9 @@ public abstract class ConsumerService(IOptions<KafkaOptions> kafka, ILogger logg
     /// <summary>How long to wait before trying a message again that couldn't be finished.</summary>
     protected virtual TimeSpan RetryDelay => TimeSpan.FromSeconds(1);
 
+    /// <summary>Last chance to adjust the consumer settings (tests shorten the group timeouts).</summary>
+    protected virtual void Configure(ConsumerConfig config) { }
+
     protected abstract Task HandleAsync(ConsumeResult<string, string> message, CancellationToken ct);
 
     // Consume() blocks, so the loop gets its own thread instead of tying up host startup.
@@ -35,6 +38,7 @@ public abstract class ConsumerService(IOptions<KafkaOptions> kafka, ILogger logg
             EnableAutoCommit = false,
             EnableAutoOffsetStore = false,
         };
+        Configure(config);
 
         using var consumer = new ConsumerBuilder<string, string>(config)
             .SetPartitionsAssignedHandler((_, partitions) => Logger.LogInformation(
@@ -78,15 +82,36 @@ public abstract class ConsumerService(IOptions<KafkaOptions> kafka, ILogger logg
                     // this exact message and try again shortly.
                     Logger.LogError(ex, "Could not finish {Topic} partition {Partition} offset {Offset}; retrying in {Delay}",
                         message.Topic, message.Partition.Value, message.Offset.Value, RetryDelay);
-                    consumer.Seek(message.TopicPartitionOffset);
+                    try
+                    {
+                        consumer.Seek(message.TopicPartitionOffset);
+                    }
+                    catch (KafkaException seekError) when (!seekError.Error.IsFatal)
+                    {
+                        // The partition was taken away meanwhile; its new owner will read this message.
+                        Logger.LogWarning("Could not seek back to {Topic} partition {Partition} offset {Offset}: {Reason}",
+                            message.Topic, message.Partition.Value, message.Offset.Value, seekError.Error.Reason);
+                    }
                     await Task.Delay(RetryDelay, stoppingToken);
                     continue;
                 }
 
                 // Finished with this message: commit it (offset + 1) so it's never read again by this group.
-                consumer.Commit(message);
-                Logger.LogDebug("Committed {Topic} partition {Partition} offset {Offset}",
-                    message.Topic, message.Partition.Value, message.Offset.Value);
+                try
+                {
+                    // Synchronous, one broker round trip per message: simple and fine at this scale.
+                    consumer.Commit(message);
+                    Logger.LogDebug("Committed {Topic} partition {Partition} offset {Offset}",
+                        message.Topic, message.Partition.Value, message.Offset.Value);
+                }
+                catch (KafkaException commitError) when (!commitError.Error.IsFatal)
+                {
+                    // This member lost the partition while handling the message (e.g. it took longer than
+                    // max.poll.interval and was dropped from the group). Don't crash: the partition's new
+                    // owner reads the message again, and dedupe skips it if it was already finished.
+                    Logger.LogWarning("Could not commit {Topic} partition {Partition} offset {Offset}: {Reason}",
+                        message.Topic, message.Partition.Value, message.Offset.Value, commitError.Error.Reason);
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

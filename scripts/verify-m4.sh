@@ -2,7 +2,8 @@
 # Milestone 4 check: dedupe, dead-lettering, retries through a real Postgres outage,
 # and two workers sharing (and handing over) the partitions.
 # Run from the repo root after `docker compose up -d --build`. Prints PASS/FAIL per
-# check and exits 1 if any check failed. Stops and restarts Postgres and one worker.
+# check and exits 1 if any check failed. Stops and restarts Postgres and one worker
+# (the last step restarts the stopped worker, so a rebalance is still settling at exit).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -48,7 +49,7 @@ dlq_line() { # needle seconds [topic]
   echo "$line"
 }
 
-dlq_size() { # topic
+dlq_size() { # topic — total messages on it (sum of partition end offsets)
   kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka:29092 --topic "$1" 2>/dev/null \
     | awk -F: '{ s += $3 } END { print s + 0 }'
 }
@@ -131,6 +132,11 @@ docker compose stop postgres >/dev/null 2>&1
 status=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:5080/transactions -H 'content-type: application/json' \
   -d "{\"id\":\"$R-outage\",\"accountId\":\"$R-outage\",\"amount\":15000,\"currency\":\"CAD\",\"country\":\"CA\",\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" || true)
 line=$(dlq_line "\"$R-outage\"" 30)
+# An alert arriving while Postgres is down must wait, not be dead-lettered.
+printf '%s|%s\n' "$R-sinkwait" "{\"transactionId\":\"$R-sinkwait\",\"accountId\":\"$R-sinkwait\",\"amount\":20000.00,\"currency\":\"CAD\",\"country\":\"CA\",\"timestamp\":\"2026-11-27T12:00:00+00:00\",\"rules\":[\"HighAmount\"],\"detectedAt\":\"2026-11-27T12:00:01+00:00\"}" \
+  | kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:29092 --topic alerts \
+      --reader-property parse.key=true --reader-property 'key.separator=|' >/dev/null 2>&1 || true
+sleep 5  # let the sink try (and fail) a few times while Postgres is still down
 docker compose start postgres >/dev/null 2>&1
 docker compose up -d --wait postgres >/dev/null 2>&1 || true
 if [[ "$status" == "202" && "$line" == *"dlq-reason:ProcessingFailed"* && "$line" == *"dlq-attempts:3"* ]]; then
@@ -140,11 +146,18 @@ else
 fi
 R2="$R-after"
 found2=$(simulate_and_wait "$R2")
+sinkwait=""
+for _ in $(seq 1 30); do
+  sinkwait=$(psql_q "select count(*) from alerts where transaction_id = '$R-sinkwait'")
+  [[ "$sinkwait" == "1" ]] && break
+  sleep 1
+done
 alerts_dlq_after=$(dlq_size alerts-dlq)
-if [[ "$found2" == "$(expected_for "$R2")" && "$alerts_dlq_after" == "$alerts_dlq_before" ]]; then
-  pass "after the outage: new transactions flagged, no alert dead-lettered"
+if [[ "$found2" == "$(expected_for "$R2")" && "$sinkwait" == "1" && "$alerts_dlq_after" == "$alerts_dlq_before" ]]; then
+  pass "after the outage: waiting alert stored, new transactions flagged, nothing in alerts-dlq"
 else
-  fail "after the outage: new transactions flagged, no alert dead-lettered" "alerts: $(tr '\n' ' ' <<<"$found2")alerts-dlq $alerts_dlq_before → $alerts_dlq_after"
+  fail "after the outage: waiting alert stored, new transactions flagged, nothing in alerts-dlq" \
+    "waiting alert rows '$sinkwait', alerts: $(tr '\n' ' ' <<<"$found2")alerts-dlq $alerts_dlq_before → $alerts_dlq_after"
 fi
 
 # 8. Redrive: the outage transaction from check 6 has no alert yet; sending it back from the DLQ
@@ -167,6 +180,7 @@ fi
 
 # 7. Rebalance: stop one worker; the other takes all three partitions and keeps going.
 if [[ ${#names[@]} -eq 2 ]]; then
+  alerts_topic_before=$(dlq_size alerts)   # messages on the alerts topic (the table's primary key would hide re-flags)
   docker stop "${names[1]}" >/dev/null 2>&1
   took=""
   for _ in $(seq 1 30); do
@@ -176,13 +190,14 @@ if [[ ${#names[@]} -eq 2 ]]; then
   done
   R3="$R-solo"
   found3=$(simulate_and_wait "$R3")
-  # The first simulator run's alerts only (not the -after/-solo runs, nor the redriven outage one).
-  still=$(psql_q "select count(*) from alerts where transaction_id like '$R-%' and transaction_id not like '$R-after-%' and transaction_id not like '$R-solo-%' and transaction_id <> '$R-outage'")
+  sleep 3  # let any (wrong) re-flagging of earlier transactions show up on the topic
+  alerts_topic_after=$(dlq_size alerts)
+  new_alerts=$((alerts_topic_after - alerts_topic_before))
   docker start "${names[1]}" >/dev/null 2>&1
-  if [[ "$took" == "0 1 2" && "$found3" == "$(expected_for "$R3")" && "$still" == "4" ]]; then
+  if [[ "$took" == "0 1 2" && "$found3" == "$(expected_for "$R3")" && "$new_alerts" == "4" ]]; then
     pass "one worker stopped: the other takes all partitions, nothing re-flagged"
   else
-    fail "one worker stopped: the other takes all partitions, nothing re-flagged" "took [$took], alerts: $(tr '\n' ' ' <<<"$found3")first run rows $still"
+    fail "one worker stopped: the other takes all partitions, nothing re-flagged" "took [$took], alerts: $(tr '\n' ' ' <<<"$found3")new alert messages $new_alerts (expected 4)"
   fi
 else
   fail "one worker stopped: the other takes all partitions, nothing re-flagged" "needs two workers"

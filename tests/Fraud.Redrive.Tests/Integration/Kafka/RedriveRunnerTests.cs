@@ -93,6 +93,28 @@ public class RedriveRunnerTests
     }
 
     [Fact]
+    public async Task Run_reports_completed_when_it_reaches_the_end()
+    {
+        await DeadLetter("complete", "ProcessingFailed");
+
+        var summary = await new RedriveRunner(Broker, TextWriter.Null, _group).RunAsync(Topics.TransactionsDlq, false, Ct);
+
+        Assert.True(summary.Completed);
+    }
+
+    [Fact]
+    public async Task Run_reports_not_completed_when_it_never_gets_the_topic()
+    {
+        var output = new StringWriter();
+        var runner = new RedriveRunner("127.0.0.1:1", output, _group, assignmentTimeout: TimeSpan.FromSeconds(3));
+
+        var summary = await runner.RunAsync(Topics.TransactionsDlq, false, Ct);
+
+        Assert.False(summary.Completed);
+        Assert.Contains("stopped early", output.ToString());
+    }
+
+    [Fact]
     public async Task Run_twice_does_not_redrive_the_same_message_again()
     {
         var failed = await DeadLetter("twice", "ProcessingFailed");

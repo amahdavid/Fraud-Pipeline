@@ -8,6 +8,7 @@ using Fraud.Contracts.Serialization;
 using Fraud.Worker.Kafka;
 using Fraud.Worker.Models;
 using Fraud.Worker.Storage;
+using Fraud.Worker.Validation;
 
 namespace Fraud.Worker.Processing;
 
@@ -31,6 +32,14 @@ public sealed class AlertMessageHandler(
             await deadLetters.PublishAsync(message, DeadLetterReason.Unreadable, ex.Message, 0, ct);
             logger.LogWarning("Dead-lettered unreadable alert from partition {Partition} offset {Offset}: {Error}",
                 message.Partition.Value, message.Offset.Value, ex.Message);
+            return HandleOutcome.DeadLettered;
+        }
+
+        if (IncomingAlertValidator.Validate(alert) is { } problem)
+        {
+            await deadLetters.PublishAsync(message, DeadLetterReason.Invalid, problem, 0, ct);
+            logger.LogWarning("Dead-lettered invalid alert from partition {Partition} offset {Offset}: {Error}",
+                message.Partition.Value, message.Offset.Value, problem);
             return HandleOutcome.DeadLettered;
         }
 

@@ -127,6 +127,57 @@ public class ConsumerServiceTests
         Assert.True(committed.Value >= marker.Offset.Value + 1, $"committed {committed}, marker at {marker.Offset}");
     }
 
+    /// <summary>Takes its time over the marker, so another member can join mid-message.</summary>
+    private sealed class SlowConsumer(string groupId, string markerKey, TimeSpan handleTime)
+        : ConsumerService(Options.Create(new KafkaOptions { BootstrapServers = Broker }), NullLogger.Instance)
+    {
+        public TaskCompletionSource InHandler { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Handled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task? Loop => ExecuteTask;
+        protected override string Topic => Topics.Transactions;
+        protected override string GroupId => groupId;
+
+        // Short group timeouts, so a slow message gets this member dropped from the group.
+        protected override void Configure(ConsumerConfig config)
+        {
+            config.SessionTimeoutMs = 6000;
+            config.MaxPollIntervalMs = 7000;
+        }
+
+        protected override async Task HandleAsync(ConsumeResult<string, string> message, CancellationToken ct)
+        {
+            if (message.Message.Key != markerKey) return;
+            InHandler.TrySetResult();
+            await Task.Delay(handleTime, ct);
+            Handled.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Losing_the_partition_mid_message_does_not_stop_the_consumer()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var groupId = $"test-rebalance-{Guid.NewGuid():N}";
+        var key = $"marker-{Guid.NewGuid():N}";
+        await ProduceMarker(key, ct);
+        // Longer than MaxPollIntervalMs: by the time it commits, it has been dropped from the group.
+        var first = new SlowConsumer(groupId, key, TimeSpan.FromSeconds(12));
+
+        await first.StartAsync(ct);
+        await first.InHandler.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
+        // A second member joins while the first is mid-message and takes over its partitions.
+        var second = new MarkerConsumer(groupId, $"other-{Guid.NewGuid():N}", failures: 0);
+        await second.StartAsync(ct);
+        await first.Handled.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await Task.Delay(TimeSpan.FromSeconds(5), ct); // give a failed commit time to surface
+
+        var loop = first.Loop!;
+        await first.StopAsync(ct);
+        await second.StopAsync(ct);
+
+        Assert.False(loop.IsFaulted, $"consume loop crashed: {loop.Exception?.GetBaseException().Message}");
+    }
+
     [Fact]
     public async Task Persistent_consume_errors_are_retried_with_a_pause()
     {

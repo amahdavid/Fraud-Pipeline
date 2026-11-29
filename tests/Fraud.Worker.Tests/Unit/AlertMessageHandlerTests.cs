@@ -40,6 +40,17 @@ public class AlertMessageHandlerTests
         Assert.Equal((DeadLetterReason.Unreadable, 0), (letter.Reason, letter.Attempts));
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"transactionId":"tx-9","accountId":"acc-9","amount":1,"currency":"CAD","country":"CA","timestamp":"2026-11-27T12:00:00Z","rules":[],"detectedAt":"2026-11-27T12:00:01Z"}""")]
+    public async Task Handle_malformed_alert_is_dead_lettered_as_invalid_without_retry(string json)
+    {
+        Assert.Equal(HandleOutcome.DeadLettered, await Handler().HandleAsync(Messages.On("alerts", json), Ct));
+        var letter = Assert.Single(_deadLetters.Letters);
+        Assert.Equal((DeadLetterReason.Invalid, 0), (letter.Reason, letter.Attempts));
+        Assert.Equal(0, _store.Calls);
+    }
+
     [Fact]
     public async Task Handle_transient_failure_keeps_retrying()
     {
